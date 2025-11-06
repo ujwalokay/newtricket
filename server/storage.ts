@@ -4,9 +4,13 @@ import {
   type Registration, 
   type InsertRegistration,
   type Ticket,
-  type InsertTicket 
+  type InsertTicket,
+  users,
+  registrations,
+  tickets
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { db } from "./db";
+import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 
 export interface IStorage {
@@ -28,106 +32,92 @@ export interface IStorage {
   getTicketByRegistrationId(registrationId: string): Promise<Ticket | undefined>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private registrations: Map<string, Registration>;
-  private tickets: Map<string, Ticket>;
-
-  constructor() {
-    this.users = new Map();
-    this.registrations = new Map();
-    this.tickets = new Map();
-  }
-
+export class DatabaseStorage implements IStorage {
   // User operations
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user;
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.email === email,
-    );
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
     const hashedPassword = await bcrypt.hash(insertUser.password, 10);
-    const user: User = { 
-      ...insertUser, 
-      id,
-      password: hashedPassword,
-      createdAt: new Date()
-    };
-    this.users.set(id, user);
+    const [user] = await db
+      .insert(users)
+      .values({
+        ...insertUser,
+        password: hashedPassword,
+      })
+      .returning();
     return user;
   }
 
   async updateUserPassword(userId: string, newPassword: string): Promise<void> {
-    const user = this.users.get(userId);
-    if (user) {
-      const hashedPassword = await bcrypt.hash(newPassword, 10);
-      user.password = hashedPassword;
-      this.users.set(userId, user);
-    }
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await db
+      .update(users)
+      .set({ password: hashedPassword })
+      .where(eq(users.id, userId));
   }
 
   // Registration operations
   async createRegistration(insertRegistration: InsertRegistration): Promise<Registration> {
-    const id = randomUUID();
-    const registration: Registration = {
-      ...insertRegistration,
-      id,
-      dietaryRestrictions: insertRegistration.dietaryRestrictions ?? null,
-      paymentStatus: "pending",
-      createdAt: new Date()
-    };
-    this.registrations.set(id, registration);
+    const [registration] = await db
+      .insert(registrations)
+      .values(insertRegistration)
+      .returning();
     return registration;
   }
 
   async getRegistrationsByUserId(userId: string): Promise<Registration[]> {
-    return Array.from(this.registrations.values()).filter(
-      (reg) => reg.userId === userId
-    );
+    return await db
+      .select()
+      .from(registrations)
+      .where(eq(registrations.userId, userId));
   }
 
   async getRegistration(id: string): Promise<Registration | undefined> {
-    return this.registrations.get(id);
+    const [registration] = await db
+      .select()
+      .from(registrations)
+      .where(eq(registrations.id, id));
+    return registration;
   }
 
   async updateRegistrationPaymentStatus(id: string, status: string): Promise<void> {
-    const registration = this.registrations.get(id);
-    if (registration) {
-      registration.paymentStatus = status;
-      this.registrations.set(id, registration);
-    }
+    await db
+      .update(registrations)
+      .set({ paymentStatus: status })
+      .where(eq(registrations.id, id));
   }
 
   // Ticket operations
   async createTicket(insertTicket: InsertTicket): Promise<Ticket> {
-    const id = randomUUID();
-    const ticket: Ticket = {
-      ...insertTicket,
-      id,
-      qrCode: insertTicket.qrCode ?? null,
-      issuedAt: new Date()
-    };
-    this.tickets.set(id, ticket);
+    const [ticket] = await db
+      .insert(tickets)
+      .values(insertTicket)
+      .returning();
     return ticket;
   }
 
   async getTicketsByUserId(userId: string): Promise<Ticket[]> {
-    return Array.from(this.tickets.values()).filter(
-      (ticket) => ticket.userId === userId
-    );
+    return await db
+      .select()
+      .from(tickets)
+      .where(eq(tickets.userId, userId));
   }
 
   async getTicketByRegistrationId(registrationId: string): Promise<Ticket | undefined> {
-    return Array.from(this.tickets.values()).find(
-      (ticket) => ticket.registrationId === registrationId
-    );
+    const [ticket] = await db
+      .select()
+      .from(tickets)
+      .where(eq(tickets.registrationId, registrationId));
+    return ticket;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
