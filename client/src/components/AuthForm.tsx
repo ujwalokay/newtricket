@@ -1,9 +1,12 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Eye, EyeOff } from "lucide-react";
+import { authApi } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 import logoImage from "@assets/generated_images/Tech_Fresh_event_logo_3d5231c8.png";
 
 interface AuthFormProps {
@@ -13,6 +16,7 @@ interface AuthFormProps {
 }
 
 export default function AuthForm({ mode, onToggleMode, onSuccess }: AuthFormProps) {
+  const { toast } = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -20,10 +24,46 @@ export default function AuthForm({ mode, onToggleMode, onSuccess }: AuthFormProp
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const authMutation = useMutation({
+    mutationFn: async (data: any) => {
+      if (mode === "signup") {
+        return await authApi.signup(data);
+      } else {
+        return await authApi.login(data);
+      }
+    },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: mode === "signup" ? "Account created successfully" : "Logged in successfully",
+      });
+      onSuccess();
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || `${mode === "signup" ? "Signup" : "Login"} failed`,
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    console.log(`${mode} submitted:`, { email, password, fullName });
-    onSuccess();
+    
+    if (mode === "signup") {
+      if (password !== confirmPassword) {
+        toast({
+          title: "Error",
+          description: "Passwords do not match",
+          variant: "destructive",
+        });
+        return;
+      }
+      authMutation.mutate({ email, password, fullName });
+    } else {
+      authMutation.mutate({ email, password });
+    }
   };
 
   return (
@@ -129,9 +169,12 @@ export default function AuthForm({ mode, onToggleMode, onSuccess }: AuthFormProp
             <Button 
               type="submit" 
               className="w-full"
+              disabled={authMutation.isPending}
               data-testid="button-submit"
             >
-              {mode === "login" ? "Sign In" : "Create Account"}
+              {authMutation.isPending 
+                ? (mode === "login" ? "Signing in..." : "Creating account...") 
+                : (mode === "login" ? "Sign In" : "Create Account")}
             </Button>
             
             <p className="text-sm text-center text-muted-foreground">

@@ -1,69 +1,102 @@
-import { useState } from "react";
-import { Switch, Route } from "wouter";
+import { useState, useEffect } from "react";
+import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
 import NotFound from "@/pages/not-found";
 import AuthForm from "@/components/AuthForm";
-import EventRegistrationForm from "@/components/EventRegistrationForm";
-import TicketCard from "@/components/TicketCard";
-import ProfileForm from "@/components/ProfileForm";
+import AppLayout from "@/components/AppLayout";
+import Dashboard from "@/pages/Dashboard";
+import TicketsPage from "@/pages/TicketsPage";
+import ProfilePage from "@/pages/ProfilePage";
+import RegistrationFlow from "@/pages/RegistrationFlow";
+
+function AuthPage() {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+
+  return (
+    <AuthForm 
+      mode={mode}
+      onToggleMode={() => setMode(mode === "login" ? "signup" : "login")}
+      onSuccess={() => {
+        window.location.href = "/dashboard";
+      }}
+    />
+  );
+}
+
+function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { toast } = useToast();
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      toast({
+        title: "Authentication Required",
+        description: "Please log in to continue",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/";
+      }, 1000);
+    }
+  }, [isAuthenticated, isLoading, toast]);
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center space-y-4">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  return (
+    <AppLayout>
+      <Component />
+    </AppLayout>
+  );
+}
 
 function Router() {
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [showTicket, setShowTicket] = useState(false);
-  const [ticketData, setTicketData] = useState<any>(null);
-
-  const handleAuthSuccess = () => {
-    console.log("Authentication successful");
-    setIsAuthenticated(true);
-  };
-
-  const handleRegistrationSubmit = (data: any) => {
-    console.log("Registration data:", data);
-    const generatedTicket = {
-      ticketId: `TF2025-${Math.random().toString(36).substr(2, 8).toUpperCase()}`,
-      attendeeName: data.fullName,
-      email: data.email,
-      attendeeType: data.attendeeType,
-      eventName: "Tech Fresh 2025",
-      eventDate: "March 15-17, 2025 • 9:00 AM - 6:00 PM PST",
-      eventLocation: "Silicon Valley Convention Center, CA"
-    };
-    setTicketData(generatedTicket);
-    setShowTicket(true);
-  };
-
-  const handleDownloadTicket = () => {
-    console.log("Downloading ticket...");
-  };
-
-  const mockUser = {
-    name: "John Doe",
-    email: "john.doe@example.com",
-    phone: "+1 (555) 123-4567",
-    organization: "Stanford University"
-  };
+  const { isAuthenticated, isLoading } = useAuth();
 
   return (
     <Switch>
       <Route path="/">
-        {!isAuthenticated ? (
-          <AuthForm 
-            mode={authMode}
-            onToggleMode={() => setAuthMode(authMode === "login" ? "signup" : "login")}
-            onSuccess={handleAuthSuccess}
-          />
-        ) : showTicket && ticketData ? (
-          <TicketCard ticket={ticketData} onDownload={handleDownloadTicket} />
+        {isLoading ? (
+          <div className="flex items-center justify-center min-h-screen">
+            <div className="text-center space-y-4">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
+              <p className="text-muted-foreground">Loading...</p>
+            </div>
+          </div>
+        ) : isAuthenticated ? (
+          <Redirect to="/dashboard" />
         ) : (
-          <EventRegistrationForm onSubmit={handleRegistrationSubmit} />
+          <AuthPage />
         )}
       </Route>
+      <Route path="/dashboard">
+        <ProtectedRoute component={Dashboard} />
+      </Route>
+      <Route path="/tickets">
+        <ProtectedRoute component={TicketsPage} />
+      </Route>
       <Route path="/profile">
-        <ProfileForm user={mockUser} />
+        <ProtectedRoute component={ProfilePage} />
+      </Route>
+      <Route path="/register">
+        <ProtectedRoute component={RegistrationFlow} />
       </Route>
       <Route component={NotFound} />
     </Switch>
